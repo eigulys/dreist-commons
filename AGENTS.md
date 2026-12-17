@@ -16,18 +16,18 @@ resources, IDs, menus, readers) in the apps, not here.
 - Git: Conventional Commits, changelog, releases and branches as in `CONTRIBUTING.md`; agent
   workflow notes are in the private `dreist-re` repository (`agents.md`).
 - Branches: `feature/<name>` (one worktree each, in `.claude/worktrees/<name>`) -> pull request into
-  `dev` (squash only; the PR title is the Conventional Commit; checks green) -> release pull request `dev` -> `main` (merge commit). The
-  merge releases: version from the commits (`Release-As: X.Y.Z` overrides), tag, GitHub release
-  and a follow-up changelog / version pull request into `dev` happen on their own; never tag
-  or bump by hand (CONTRIBUTING.md). Release commons before the apps.
+  `main` (squash only; the PR title is the Conventional Commit; checks green). A person releases by
+  hand: *Release on main* `workflow_dispatch` with main's tip, `dry_run` (no tag, no publication) by
+  default, `release_as` overrides the version; the run computes the version and creates the tag —
+  never tag or bump by hand (CONTRIBUTING.md). Release commons before the apps.
 - Pull requests: a draft while longer work is in progress, marked ready once its testing is done; short
   work goes from a local branch straight to a ready pull request.
-- After any change here, rebuild and reinstall both apps' VST3s (Dreist and Einst) and say which
-  commits are installed.
+- After any change here, rebuild and reinstall the app's VST3 and say which commits are installed.
 - Security alerts: check the open code scanning and Dependabot alerts at the start and end of any
-  work here (`gh api repos/koeves/dreist-commons/code-scanning/alerts?state=open`, same for
-  `dependabot/alerts`); fix real findings through an issue and a PR, dismiss false positives
-  with the reason.
+  work here (`gh api repos/eigulys/dreist-commons/code-scanning/alerts?state=open`, same for
+  `dependabot/alerts`); a repository without access or without that alert type returns an error —
+  record the error, never an empty list. Fix real findings through an issue and a PR, dismiss false
+  positives with the reason.
 
 ## Docs
 

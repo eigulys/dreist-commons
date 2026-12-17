@@ -19,6 +19,15 @@
 - **Actions**: pinned to a commit SHA with the version in a comment. Dependabot bumps both.
 - **Dependency checks**: `cargo deny check` (deny.toml) runs on every pull request.
 
+## This fork
+
+- **Work**: `feature/<name>` → a pull request into `main`, squash-merged. The pull request title is the Conventional Commit; the `conventional` check reads it on every pull request.
+- **Checks**: a pull request into `main` runs `deny`, `linux`, `macos`, `macos-intel`, `windows`, `packaging` and `ui`; `codeql` runs on pull requests and tags.
+- **Release**: a person runs *Release on main* by hand (`workflow_dispatch`) with main's tip. `dry_run` (the default) runs the checks and the release build without tagging or publishing; `release_as` sets the version instead of computing it.
+- **Tags**: the run computes the version from the commits since the last tag and creates the tag itself. A tag that names another commit stops the run; a repeat run on the same commit updates the release instead of duplicating it.
+- **Upstream only**: `release-version` (pull request retitling), the issue closing and the `dev` sync. This fork's main does not feed a `dev`, and a merge into main releases nothing.
+- **Order**: release this commons first, then bump the app's submodule to the tag (`build: dreist-commons vX.Y.Z`).
+
 ## Checks
 
 Run them before pushing:
