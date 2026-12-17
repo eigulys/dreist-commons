@@ -1064,6 +1064,43 @@ mod tests {
         }
     }
 
+    /// A layer the document does not hold yet (an empty pad's, or one past
+    /// the saved layers) gets its node when its playback mode or cut mode
+    /// is set: the editor's copy must show the pick from the first start,
+    /// not only after another layer edit created the node (Dreist #248).
+    #[test]
+    fn layer_mode_messages_create_the_layer_in_the_document() {
+        let mut g = Dreist::empty(44_100.0, RenderOptions::default());
+        let (e, p, l) = (0i32, 0i32, 3i32);
+        g.apply_message(&Message::new(id::SET_LAYER_PLAY_MODE, &[e, p, l], &[3.0]));
+        g.apply_message(&Message::new(id::SET_LAYER_CUT_MODE, &[e, p, l], &[2.0]));
+        let node = g.document().child("Engine", "Engine0").and_then(|n| n.child("Pad", "Pad0")).and_then(|n| n.child("Layer", "Layer3")).expect("the layer is in the document now");
+        assert_eq!(node.attr("PlaybackMode"), Some("Looping"));
+        assert_eq!(node.attr("CutMode"), Some("Pad"));
+        // Other layers stay out of the document.
+        assert!(g.document().child("Engine", "Engine0").and_then(|n| n.child("Pad", "Pad0")).and_then(|n| n.child("Layer", "Layer2")).is_none());
+    }
+
+    /// A layer that holds a sample takes the playback and cut modes at
+    /// once, for the notes after the pick, not on the next rebuild.
+    #[test]
+    fn layer_mode_messages_reach_a_loaded_layer() {
+        use dreist_dsp::voices::CutMode;
+        let dir = std::env::temp_dir().join(format!("dreist-engine-mode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::write_wav(&dir.join("hit.wav"), 44_100, &vec![0.1; 4_410], &vec![0.1; 4_410]).unwrap();
+        let xml = r#"<root version="3000"><Engine name="Engine0"><Pad name="Pad0"><Layer name="Layer0" AudioFileName="hit.wav" /></Pad></Engine></root>"#;
+        let doc = dreist_formats::Node::parse(xml).unwrap();
+        let mut cache = crate::audio::SampleCache::default();
+        let Some(mut g) = Dreist::from_document(&doc, &dir, 44_100.0, RenderOptions::default(), &mut cache) else { return };
+        g.apply_message(&Message::new(id::SET_LAYER_PLAY_MODE, &[0, 0, 0], &[3.0]));
+        g.apply_message(&Message::new(id::SET_LAYER_CUT_MODE, &[0, 0, 0], &[1.0]));
+        let layer = &g.engines[0].pads[0].layers[0];
+        assert_eq!(layer.template.as_ref().map(|t| t.playback), Some(PlaybackMode::Looping));
+        assert_eq!(layer.cut, CutMode::BySelf);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn sampler_messages_arm_record_and_configure() {
         use crate::sampler::{State, TimedMode};
