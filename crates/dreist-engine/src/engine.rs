@@ -3377,6 +3377,43 @@ mod tests {
         }
     }
 
+    /// Counts the notes a pattern with only step 0 on plays through host loops
+    /// of `period` samples, with the transport position jumping back at every
+    /// turn-over.
+    fn host_loop_notes(sr: f32, bpm: f64, period: usize, loops: usize, block: usize) -> usize {
+        let doc = dreist_formats::Node::parse(
+            r#"<root version="3000"><Engine name="Engine0"><StepPattern name="StepPattern0" PatternSteps="16"><Track name="Track0"><Step name="Step0" State="true" /></Track></StepPattern></Engine></root>"#,
+        )
+        .unwrap();
+        let mut g = Dreist::from_document(&doc, std::path::Path::new("."), sr, RenderOptions::default(), &mut Default::default()).unwrap();
+        g.send_notes = true;
+        // The plugin reports the host's loop range while playing
+        // (dreist-plugin lib.rs), so the engine knows the turn-over.
+        g.set_host_loop(Some((0.0, period as f64 / sr as f64 * bpm / 60.0)));
+        let (mut l, mut r) = (vec![0.0; block], vec![0.0; block]);
+        let mut notes = 0;
+        for b in 0..(period * loops) / block {
+            let s = (b * block) % period;
+            g.set_transport(true, bpm, Some(s as f64 / sr as f64 * bpm / 60.0));
+            g.process(&mut l, &mut r);
+            notes += g.midi_out.iter().filter(|(_, d)| d[0] & 0xf0 == 0x90).count();
+        }
+        notes
+    }
+
+    /// The first step of the pattern survives a host loop: the transport jumps
+    /// back in the block that turns over on a sub-block's last sample (the
+    /// original leaves that hit to the next window and loses it, and only it).
+    #[test]
+    fn host_loop_keeps_the_first_step() {
+        // 44.1 kHz, 128 BPM, an integer 8 QN loop of two pattern cycles: its
+        // first turn-over lands on a sub-block's last sample.
+        assert_eq!(host_loop_notes(44_100.0, 128.0, 165_375, 3, 512), 6, "one step-0 per pattern cycle");
+        // 48 kHz, 120 BPM: a 4 QN loop turns over between sub-blocks and the
+        // step at its start plays from the next window, once.
+        assert_eq!(host_loop_notes(48_000.0, 120.0, 96_000, 3, 512), 3, "one step-0 per pattern cycle");
+    }
+
     #[test]
     fn preroll_counts_in_then_starts() {
         let opts = RenderOptions { preroll_mode: 1, preroll_only_rec: false, ..RenderOptions::default() };
