@@ -22,7 +22,11 @@ resources, IDs, menus, readers) in the apps, not here.
   never tag or bump by hand (CONTRIBUTING.md). Release commons before the apps.
 - Pull requests: a draft while longer work is in progress, marked ready once its testing is done; short
   work goes from a local branch straight to a ready pull request.
-- After any change here, rebuild and reinstall the app's VST3 and say which commits are installed.
+- After code changes on Windows, run the app's `scripts/build-windows.sh` and leave the package
+  in its `target/bundled/` for the user to install. Report both source commits and distinguish
+  the built VST3 from the installed one. Only install on explicit request, after backing up the
+  installed bundle, and verify the installed binary against the build.
+- On other platforms, rebuild and reinstall the app's VST3 and report the installed commits.
 - Security alerts: check the open code scanning and Dependabot alerts at the start and end of any
   work here (`gh api repos/eigulys/dreist-commons/code-scanning/alerts?state=open`, same for
   `dependabot/alerts`); a repository without access or without that alert type returns an error —
