@@ -31,12 +31,20 @@ const PITCH: f32 = 14.0;
 
 /// A colour grid item of `colours` (None = transparent) in `cols` columns.
 pub fn colour_grid(colours: &[Option<Colour>], cols: usize) -> String {
-    let rows = colours.len().div_ceil(cols.max(1));
+    scaled_colour_grid(colours, cols, 1.0)
+}
+
+/// Scale the complete grid, including its margins and pointer targets.
+pub fn scaled_colour_grid(colours: &[Option<Colour>], cols: usize, scale: f32) -> String {
+    let prefix = if scale.is_finite() && scale > 0.0 && scale != 1.0 { format!("@{scale};") } else { String::new() };
+    let cols = cols.max(1);
+    let rows = colours.len().div_ceil(cols);
     let list: Vec<String> = colours.iter().map(|c| c.map(|c| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)).unwrap_or_default()).collect();
-    format!("{GRID}{cols};{rows};{}", list.join(","))
+    format!("{GRID}{prefix}{cols};{rows};{}", list.join(","))
 }
 
 struct Grid {
+    scale: f32,
     cols: usize,
     rows: usize,
     colours: Vec<Option<Colour>>,
@@ -44,12 +52,18 @@ struct Grid {
 
 fn grid(item: &str) -> Option<Grid> {
     let rest = item.strip_prefix(GRID)?;
+    let (scale, rest) = if let Some(scaled) = rest.strip_prefix('@') {
+        let (scale, rest) = scaled.split_once(';')?;
+        (scale.parse::<f32>().ok().filter(|s| s.is_finite() && *s > 0.0)?, rest)
+    } else {
+        (1.0, rest)
+    };
     let mut it = rest.splitn(3, ';');
-    let cols = it.next()?.parse().ok()?;
+    let cols = it.next()?.parse::<usize>().ok().filter(|&n| n > 0)?;
     let rows = it.next()?.parse().ok()?;
     let colours =
         it.next()?.split(',').map(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok().filter(|_| !c.is_empty()).map(|v| Colour::rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255))).collect();
-    Some(Grid { cols, rows, colours })
+    Some(Grid { scale, cols, rows, colours })
 }
 
 /// The value of a slider item, if it is one.
@@ -119,7 +133,7 @@ pub struct Menu {
 impl Menu {
     pub fn height(&self) -> f32 {
         if let Some(g) = self.grid() {
-            return (g.rows as f32 * PITCH + 2.0).max(ITEM_H);
+            return (g.rows as f32 * PITCH + 2.0).max(ITEM_H) * g.scale;
         }
         self.items.len() as f32 * ITEM_H
     }
@@ -129,9 +143,9 @@ impl Menu {
     }
 
     /// Cell `i`'s rectangle of a colour grid menu.
-    fn cell(&self, i: usize, cols: usize) -> RectF {
-        let (c, r) = ((i % cols) as f32, (i / cols) as f32);
-        RectF::new(self.x + self.text_x() + 2.0 + c * PITCH, self.y + 2.0 + r * PITCH, CELL, CELL)
+    fn cell(&self, i: usize, g: &Grid) -> RectF {
+        let (c, r) = ((i % g.cols) as f32, (i / g.cols) as f32);
+        RectF::new(self.x + (self.text_x() + 2.0 + c * PITCH) * g.scale, self.y + (2.0 + r * PITCH) * g.scale, CELL * g.scale, CELL * g.scale)
     }
 
     /// Whether any row is a check item (they share a 20 px icon column).
@@ -152,7 +166,7 @@ impl Menu {
         if let Some(g) = self.grid() {
             // [re:353782].
             return (0..g.colours.len()).find(|&i| {
-                let r = self.cell(i, g.cols);
+                let r = self.cell(i, &g);
                 x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
             });
         }
@@ -196,7 +210,7 @@ impl Menu {
             // cross when transparent), a black frame, the hovered cell
             // under white at alpha 0x78.
             for (i, c) in g.colours.iter().enumerate() {
-                let cr = self.cell(i, g.cols);
+                let cr = self.cell(i, &g);
                 match c {
                     Some(c) => p.fill_rect(cr, *c),
                     None => {
@@ -274,7 +288,7 @@ impl Menu {
 /// + sub menu column (24 when any item has a sub menu), at least `min`.
 pub fn menu_width(styles: &StyleSheet, fonts: &mut crate::text::Fonts, items: &[String], checked: Option<usize>, min: f32) -> f32 {
     if let Some(g) = items.first().and_then(|i| grid(i)) {
-        return (g.cols as f32 * PITCH + 6.0 + 4.0).max(min.min(g.cols as f32 * PITCH + 10.0));
+        return (g.cols as f32 * PITCH + 10.0) * g.scale;
     }
     let font = styles.font(MENU_STYLE);
     let checks = checked.is_some() || items.iter().any(|i| i.starts_with(CHECK) || has_block(i));
@@ -302,6 +316,23 @@ fn mix(a: Colour, b: Colour, t: f32) -> Colour {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scaled_grid_fits_the_corner_and_hits_only_the_painted_cells() {
+        let item = scaled_colour_grid(&[None; 64], 8, 1.25);
+        let mut m = Menu { anchor: vec![], items: vec![item], checked: None, x: 0.0, y: 0.0, w: 152.5, hover: None, attached: false };
+        assert_eq!(m.height(), 142.5);
+        (m.x, m.y) = crate::app::menu_origin((799.0, 599.0), (m.w, m.height()), (800.0, 600.0));
+        assert!(m.x + m.w <= 800.0 && m.y + m.height() <= 600.0);
+        for i in 0..64 {
+            let x = m.x + 5.0 + (i % 8) as f32 * 17.5;
+            let y = m.y + 2.5 + (i / 8) as f32 * 17.5;
+            assert_eq!(m.item_at(x, y), Some(i));
+            assert_eq!(m.item_at(x + 14.9, y + 14.9), Some(i));
+            assert_eq!(m.item_at(x + 15.0, y), None);
+            assert_eq!(m.item_at(x, y + 15.0), None);
+        }
+    }
 
     #[test]
     fn colour_grid_cells() {
